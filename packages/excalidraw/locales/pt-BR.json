@@ -264,6 +264,9 @@
     "localStorageQuotaExceeded": ""
   },
   "errors": {
+    "sceneDocumentSave": "Não foi possível salvar neste arquivo. Seu desenho continua aberto. Tente novamente ou use Salvar como para escolher outro arquivo.",
+    "sceneDocumentOpen": "Não foi possível abrir este desenho. Selecione um arquivo Excalidraw válido e tente novamente.",
+    "sceneDocumentMissingImage": "Algumas imagens não foram carregadas. Aguarde o carregamento ou remova as imagens indisponíveis antes de salvar.",
     "unsupportedFileType": "Tipo de arquivo não suportado.",
     "imageInsertError": "Não foi possível inserir imagem. Tente novamente mais tarde...",
     "fileTooBig": "O arquivo é muito grande. O tamanho máximo permitido é {{maxSize}}.",

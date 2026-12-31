@@ -156,6 +156,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     <EditorJotaiProvider store={editorJotaiStore}>
       <InitializeApp langCode={langCode} theme={theme}>
         <App
+          sceneDocumentAdapter={props.sceneDocumentAdapter}
           onExport={onExport}
           onChange={onChange}
           onIncrement={onIncrement}

@@ -8,6 +8,7 @@ import {
   actionClearCanvas,
   actionLoadScene,
   actionSaveToActiveFile,
+  actionSaveFileToDisk,
   actionShortcuts,
   actionToggleArrowBinding,
   actionToggleGridMode,
@@ -119,6 +120,27 @@ export const SaveToActiveFile = () => {
   );
 };
 SaveToActiveFile.displayName = "SaveToActiveFile";
+
+export const SaveAsFile = () => {
+  const { t } = useI18n();
+  const props = useAppProps();
+  const actionManager = useExcalidrawActionManager();
+  if (!props.sceneDocumentAdapter || !props.UIOptions.canvasActions.export ||
+      !props.UIOptions.canvasActions.export.saveFileToDisk) {
+    return null;
+  }
+  return (
+    <DropdownMenuItem
+      data-testid="native-save-as-button"
+      onSelect={() => actionManager.executeAction(actionSaveFileToDisk)}
+      icon={save}
+      aria-label={t("buttons.saveAs")}
+    >
+      {t("buttons.saveAs")}
+    </DropdownMenuItem>
+  );
+};
+SaveAsFile.displayName = "SaveAsFile";
 
 export const SaveAsImage = () => {
   const setAppState = useExcalidrawSetAppState();

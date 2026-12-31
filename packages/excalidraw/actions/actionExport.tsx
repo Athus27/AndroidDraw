@@ -20,7 +20,9 @@ import { ToolButton } from "../components/ToolButton";
 import { Tooltip } from "../components/Tooltip";
 import { ExportIcon, questionCircle, saveAs } from "../components/icons";
 import { loadFromJSON, saveAsJSON } from "../data";
-import { isImageFileHandle } from "../data/blob";
+import { isImageFileHandle, loadFromBlob, normalizeFile } from "../data/blob";
+import { serializeAsJSON } from "../data/json";
+import { beginSceneDocumentOperation, sceneDocumentName, awaitSceneDocumentPreparation } from "../data/sceneDocument";
 import { nativeFileSystemSupported } from "../data/filesystem";
 
 import { resaveAsImageWithScene } from "../data/resave";
@@ -32,6 +34,7 @@ import { getExportSize } from "../scene/export";
 import "../components/ToolIcon.scss";
 
 import { register } from "./register";
+import type { ActionResult } from "./types";
 
 import type { JSONExportData } from "../data/json";
 
@@ -198,6 +201,9 @@ async function handleOnExportResult(
     app: AppClassProperties;
   },
 ): Promise<void> {
+  if (opts.signal.aborted) {
+    return;
+  }
   if (opts.app.state.isLoading) {
     onProgressToast(opts.app, { progress: null });
     await opts.app.onStateChange({ predicate: (state) => !state.isLoading });
@@ -238,11 +244,11 @@ function prepareDataForJSONExport(
   appState: AppState,
   files: BinaryFiles,
   app: AppClassProperties,
+  abortController = new AbortController(),
 ): { abortController: AbortController; data: Promise<JSONExportData> } {
-  const abortController = new AbortController();
   const signal = abortController.signal;
 
-  const dataPromise = new Promise<JSONExportData>(async (resolve) => {
+  const dataPromise = new Promise<JSONExportData>(async (resolve, reject) => {
     try {
       if (app.props.onExport) {
         await handleOnExportResult(
@@ -264,6 +270,10 @@ function prepareDataForJSONExport(
         );
       }
     } catch (error: any) {
+      if (app.props.sceneDocumentAdapter) {
+        reject(error);
+        return;
+      }
       if (error?.name === "AbortError") {
         // if abort error, assume it's a reaction on the signal being aborted
         console.warn(
@@ -297,6 +307,112 @@ function prepareDataForJSONExport(
 // Save actions
 // ---------------------------------------------------------------------------
 
+const saveNativeScene = async (
+  elements: readonly ExcalidrawElement[],
+  appState: AppState,
+  app: AppClassProperties,
+  saveAs: boolean,
+): Promise<ActionResult> => {
+  const adapter = app.props.sceneDocumentAdapter!;
+  const operation = beginSceneDocumentOperation(app);
+  if (!operation) {
+    return false;
+  }
+  try {
+    const activeDocument = saveAs ? null : appState.sceneDocument;
+    if (activeDocument && !activeDocument.writable) {
+      throw new Error("READ_ONLY");
+    }
+    const { data } = prepareDataForJSONExport(elements, appState, app.files, app, operation.controller);
+    const prepared = await awaitSceneDocumentPreparation(data, operation.controller.signal);
+    if (!operation.isCurrent()) {
+      return false;
+    }
+    if (prepared.elements.some((element) =>
+      !element.isDeleted && element.type === "image" &&
+      (!element.fileId || !prepared.files[element.fileId]?.dataURL)
+    )) {
+      throw new Error("MISSING_IMAGE");
+    }
+    const content = serializeAsJSON(prepared.elements, prepared.appState, prepared.files, "local");
+    const document = activeDocument
+      ? await adapter.save({ id: activeDocument.id, content })
+      : await adapter.create({ name: sceneDocumentName(app.getName()), content });
+    if (!operation.isCurrent()) {
+      return false;
+    }
+    return {
+      captureUpdate: CaptureUpdateAction.NEVER,
+      appState: {
+        sceneDocument: document,
+        fileHandle: null,
+        name: document.name.replace(/\.excalidraw$/i, ""),
+        openDialog: null,
+        errorMessage: null,
+        toast: { message: t("toast.fileSavedToFilename").replace("{filename}", document.name) },
+      },
+    };
+  } catch (error: any) {
+    if (!operation.isCurrent()) {
+      return false;
+    }
+    return {
+      captureUpdate: CaptureUpdateAction.NEVER,
+      appState: {
+        toast: null,
+        ...(error?.name === "AbortError" ? {} : {
+          errorMessage: t(error?.message === "MISSING_IMAGE"
+            ? "errors.sceneDocumentMissingImage" : "errors.sceneDocumentSave"),
+        }),
+      },
+    };
+  } finally {
+    operation.controller.abort();
+    operation.finish();
+  }
+};
+
+const openNativeScene = async (
+  elements: readonly ExcalidrawElement[],
+  appState: AppState,
+  app: AppClassProperties,
+): Promise<ActionResult> => {
+  const operation = beginSceneDocumentOperation(app);
+  if (!operation) {
+    return false;
+  }
+  try {
+    const { file, document } = await app.props.sceneDocumentAdapter!.open();
+    const loaded = await loadFromBlob(await normalizeFile(file), appState, elements, null);
+    if (!operation.isCurrent()) {
+      return false;
+    }
+    return {
+      ...loaded,
+      appState: {
+        ...loaded.appState,
+        fileHandle: null,
+        sceneDocument: /\.excalidraw$/i.test(file.name) ? document : null,
+        name: file.name.replace(/\.(excalidraw|json|png|svg)$/i, ""),
+        errorMessage: null,
+        toast: null,
+      },
+      replaceFiles: true,
+      captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+    };
+  } catch (error: any) {
+    if (!operation.isCurrent() || error?.name === "AbortError") {
+      return false;
+    }
+    return {
+      captureUpdate: CaptureUpdateAction.NEVER,
+      appState: { errorMessage: t("errors.sceneDocumentOpen"), toast: null },
+    };
+  } finally {
+    operation.finish();
+  }
+};
+
 export const actionSaveToActiveFile = register({
   name: "saveToActiveFile",
   label: "buttons.save",
@@ -305,11 +421,14 @@ export const actionSaveToActiveFile = register({
   predicate: (elements, appState, props, app) => {
     return (
       !!app.props.UIOptions.canvasActions.saveToActiveFile &&
-      !!appState.fileHandle &&
+      (!!appState.fileHandle || !!app.props.sceneDocumentAdapter) &&
       !appState.viewModeEnabled
     );
   },
   perform: async (elements, appState, value, app) => {
+    if (app.props.sceneDocumentAdapter) {
+      return saveNativeScene(elements, appState, app, false);
+    }
     if (onExportInProgress) {
       return false;
     }
@@ -379,6 +498,9 @@ export const actionSaveFileToDisk = register({
   viewMode: true,
   trackEvent: { category: "export" },
   perform: async (elements, appState, value, app) => {
+    if (app.props.sceneDocumentAdapter) {
+      return saveNativeScene(elements, appState, app, true);
+    }
     if (onExportInProgress) {
       return false;
     }
@@ -423,14 +545,14 @@ export const actionSaveFileToDisk = register({
     event.key.toLowerCase() === KEYS.S &&
     event.shiftKey &&
     event[KEYS.CTRL_OR_CMD],
-  PanelComponent: ({ updateData }) => (
+  PanelComponent: ({ updateData, appProps }) => (
     <ToolButton
       type="button"
       icon={saveAs}
       title={t("buttons.saveAs")}
       aria-label={t("buttons.saveAs")}
       showAriaLabel={useEditorInterface().formFactor === "phone"}
-      hidden={!nativeFileSystemSupported}
+      hidden={!nativeFileSystemSupported && !appProps.sceneDocumentAdapter}
       onClick={() => updateData(null)}
       data-testid="save-as-button"
     />
@@ -447,6 +569,9 @@ export const actionLoadScene = register({
     );
   },
   perform: async (elements, appState, _, app) => {
+    if (app.props.sceneDocumentAdapter) {
+      return openNativeScene(elements, appState, app);
+    }
     try {
       const {
         elements: loadedElements,

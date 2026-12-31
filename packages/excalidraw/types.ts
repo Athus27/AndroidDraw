@@ -431,6 +431,7 @@ export interface AppState {
   offsetLeft: number;
 
   fileHandle: FileSystemFileHandle | null;
+  sceneDocument: import("./data/sceneDocument").SceneDocument | null;
   collaborators: Map<SocketId, Collaborator>;
   stats: {
     open: boolean;
@@ -558,6 +559,8 @@ export type OnExportProgress = {
 };
 
 export interface ExcalidrawProps {
+  /** Optional host integration for native scene documents. */
+  sceneDocumentAdapter?: import("./data/sceneDocument").SceneDocumentAdapter;
   onChange?: (
     elements: readonly OrderedExcalidrawElement[],
     appState: AppState,

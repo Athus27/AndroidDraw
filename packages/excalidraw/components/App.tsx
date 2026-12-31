@@ -1,3 +1,4 @@
+import { invalidateSceneDocumentOperation } from "../data/sceneDocument";
 import clsx from "clsx";
 import throttle from "lodash.throttle";
 import React, { useContext } from "react";
@@ -2679,6 +2680,10 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
+    if (actionResult.appState?.sceneDocument === null) {
+      invalidateSceneDocumentOperation(this);
+    }
+
     this.store.scheduleAction(actionResult.captureUpdate);
 
     let didUpdate = false;
@@ -2701,7 +2706,9 @@ class App extends React.Component<AppProps, AppState> {
         actionResult?.appState?.theme || this.props.theme || THEME.LIGHT;
       const name = actionResult?.appState?.name ?? this.state.name;
       const errorMessage =
-        actionResult?.appState?.errorMessage ?? this.state.errorMessage;
+        actionResult.appState?.errorMessage !== undefined
+          ? actionResult.appState.errorMessage
+          : this.state.errorMessage;
       if (typeof this.props.viewModeEnabled !== "undefined") {
         viewModeEnabled = this.props.viewModeEnabled;
       }
@@ -2788,6 +2795,7 @@ class App extends React.Component<AppProps, AppState> {
    */
   private resetScene = withBatchedUpdates(
     (opts?: { resetLoadingState: boolean }) => {
+      invalidateSceneDocumentOperation(this);
       this.scene.replaceAllElements([]);
       this.setState((state) => ({
         ...getDefaultAppState(),
@@ -3087,6 +3095,7 @@ class App extends React.Component<AppProps, AppState> {
   }
 
   public componentWillUnmount() {
+    invalidateSceneDocumentOperation(this);
     (window as any).launchQueue?.setConsumer(() => { });
     this.renderer.destroy();
     this.scene.destroy();
@@ -4458,6 +4467,9 @@ class App extends React.Component<AppProps, AppState> {
       captureUpdate?: SceneData["captureUpdate"];
     }) => {
       const { elements, appState, collaborators, captureUpdate } = sceneData;
+      if (appState && "sceneDocument" in appState && appState.sceneDocument === null) {
+        invalidateSceneDocumentOperation(this);
+      }
 
       if (captureUpdate) {
         const nextElements = elements ? elements : undefined;

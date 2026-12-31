@@ -272,6 +272,9 @@
     "localStorageQuotaExceeded": "Browser storage quota exceeded. Changes will not be saved."
   },
   "errors": {
+    "sceneDocumentSave": "Could not save this file. Your drawing is still open. Try again or use Save as to choose another file.",
+    "sceneDocumentOpen": "Could not open this drawing. Select a valid Excalidraw file and try again.",
+    "sceneDocumentMissingImage": "Some images could not be loaded. Wait for them to load or remove the unavailable images before saving.",
     "unsupportedFileType": "Unsupported file type.",
     "imageInsertError": "Couldn't insert image. Try again later...",
     "fileTooBig": "File is too big. Maximum allowed size is {{maxSize}}.",

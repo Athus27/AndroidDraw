@@ -1,3 +1,4 @@
+import { getSceneDocumentAdapter } from "./native/sceneDocuments";
 import {
   Excalidraw,
   LiveCollaborationTrigger,
@@ -572,6 +573,7 @@ const ExcalidrawWrapper = () => {
           setLangCode(getPreferredLanguage());
           excalidrawAPI.updateScene({
             ...localDataState,
+            appState: restoreAppState(localDataState.appState, null),
             captureUpdate: CaptureUpdateAction.NEVER,
           });
           LibraryIndexedDBAdapter.load().then((data) => {
@@ -907,6 +909,7 @@ const ExcalidrawWrapper = () => {
       })}
     >
       <Excalidraw
+        sceneDocumentAdapter={getSceneDocumentAdapter()}
         onChange={onChange}
         onExport={onExport}
         initialData={initialStatePromiseRef.current.promise}

@@ -930,6 +930,8 @@ export const restoreAppState = (
 
   return {
     ...nextAppState,
+    // A document reference is never imported or inherited from another scene.
+    sceneDocument: null,
     cursorButton: localAppState?.cursorButton || "up",
     // reset on fresh restore so as to hide the UI button if penMode not active
     penDetected:
